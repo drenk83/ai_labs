@@ -1,9 +1,3 @@
-"""Уровень риска нарушения информационной безопасности.
-
-Запуск из каталога lab3: python3 fuzzy_system.py
-Пишет input.csv и рисунки в figures/.
-"""
-
 import os
 import random
 
