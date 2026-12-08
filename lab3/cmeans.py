@@ -8,6 +8,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
 
 if not os.path.exists("input.csv"):
     print("Сначала запусти: python3 fuzzy_system.py")
@@ -54,7 +55,8 @@ def membership_from(centers):
         for j in range(k):
             dist.append(math.sqrt(float(np.sum((X[i] - centers[j]) ** 2))))
         if 0 in dist:
-            membership[i, dist.index(0)] = 1
+            coincident = np.asarray(dist) == 0
+            membership[i, coincident] = 1 / coincident.sum()
             continue
         for j in range(k):
             total = 0.0
@@ -72,32 +74,24 @@ def cluster_ids(membership):
 
 
 def accuracy(ids):
-    used = []
-    majors = []
-    for t in range(5):
-        block = ids[t * 30:(t + 1) * 30]
-        counts = [block.count(j) for j in range(k)]
-        major = counts.index(max(counts))
-        if major in used:
-            majors.append(-1)
-        else:
-            used.append(major)
-            majors.append(major)
-    correct = 0
-    for i in range(n):
-        t = i // 30
-        if majors[t] >= 0 and ids[i] == majors[t]:
-            correct += 1
-    return correct / n, majors
+    counts = np.zeros((len(names), k), dtype=int)
+    class_indices = {name: index for index, name in enumerate(names)}
+    for label, cluster in zip(labels_true, ids, strict=True):
+        counts[class_indices[label], cluster] += 1
+
+    classes, clusters = linear_sum_assignment(counts, maximize=True)
+    matching = [-1] * len(names)
+    for label, cluster in zip(classes, clusters, strict=True):
+        if counts[label, cluster] > 0:
+            matching[label] = int(cluster)
+    return counts[classes, clusters].sum() / n, matching
 
 
 def run(start):
     centers = np.array(start, dtype=float)
-    membership = np.full((n, k), 1.0 / k)
-    for step in range(max_iter):
-        membership = membership_from(centers)
-        centers = centers_from(membership)
-    return cluster_ids(membership), centers
+    for _ in range(max_iter):
+        centers = centers_from(membership_from(centers))
+    return cluster_ids(membership_from(centers)), centers
 
 
 def show(title, start, extra=""):
