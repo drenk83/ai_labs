@@ -203,3 +203,65 @@ plt.show()
 ---
 
 Текст извлечён из страниц 6–21 учебного пособия. Варианты заданий находятся в Приложении 1 (страница ~90).
+
+
+
+
+
+
+# Рисунок границ только по длине и ширине лепестка
+X2 = X[:, 2:4]
+X2_train, X2_test, y2_train, y2_test = train_test_split(
+    X2, y, test_size=0.3, random_state=109, stratify=y
+)
+scaler2 = StandardScaler()
+X2_train_scaled = scaler2.fit_transform(X2_train)
+X2_test_scaled = scaler2.transform(X2_test)
+model2 = LogisticRegression(C=1.0, max_iter=1000)
+model2.fit(X2_train_scaled, y2_train)
+print()
+print("Границы по длине и ширине лепестка")
+print("Accuracy:", round(accuracy_score(y2_test, model2.predict(X2_test_scaled)), 4))
+
+x_min = X2[:, 0].min() - 0.4
+x_max = X2[:, 0].max() + 0.4
+y_min = X2[:, 1].min() - 0.4
+y_max = X2[:, 1].max() + 0.4
+xx, yy = np.meshgrid(
+    np.linspace(x_min, x_max, 400),
+    np.linspace(y_min, y_max, 400),
+)
+grid = np.column_stack([xx.ravel(), yy.ravel()])
+grid = scaler2.transform(grid)
+regions = model2.predict(grid).reshape(xx.shape)
+
+colors = ["#4C78A8", "#F58518", "#54A24B"]
+plt.figure(figsize=(8, 6))
+plt.contourf(
+    xx,
+    yy,
+    regions,
+    levels=np.arange(-0.5, 3.5, 1),
+    cmap=matplotlib.colors.ListedColormap(colors),
+    alpha=0.28,
+)
+for class_id in range(len(names)):
+    xs = []
+    ys = []
+    for i in range(len(y)):
+        if y[i] == class_id:
+            xs.append(X2[i, 0])
+            ys.append(X2[i, 1])
+    plt.scatter(xs, ys, c=colors[class_id], edgecolors="black", label=names[class_id])
+plt.xlabel(iris.feature_names[2])
+plt.ylabel(iris.feature_names[3])
+plt.title("Логистическая регрессия: границы классов по признакам лепестка")
+plt.legend()
+plt.tight_layout()
+
+folder = os.path.join(os.path.dirname(__file__), "figures")
+os.makedirs(folder, exist_ok=True)
+path = os.path.join(folder, "decision_boundary.png")
+plt.savefig(path, dpi=150)
+plt.close()
+print("Сохранено:", path)

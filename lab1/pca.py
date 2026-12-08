@@ -1,5 +1,4 @@
 """Снижение размерности Iris до двух главных компонент."""
-
 import os
 
 import matplotlib
