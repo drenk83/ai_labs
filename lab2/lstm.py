@@ -29,7 +29,9 @@ embed_dim = 32
 batch_size = 128
 epochs = 4
 learning_rate = 0.001
-units_list = [8, 16, 24, 32, 40, 48, 64, 80, 96, 128]
+baseline_units = 64
+comparison_units = [8, 16, 24, 32, 40, 48, 56, 80, 96, 128]
+units_list = sorted([baseline_units, *comparison_units])
 
 os.makedirs("figures", exist_ok=True)
 
@@ -108,17 +110,19 @@ table_recall = []
 table_f1 = []
 table_specificity = []
 table_auc = []
+table_auc_micro = []
+roc_by_width = {}
 
 baseline_matrix = None
-baseline_proba = None
 baseline_loss = None
 baseline_train_acc = None
+y_bin = label_binarize(y_test, classes=list(range(n_classes)))
 
 for index, units in enumerate(units_list):
     print()
     print("Опыт", index + 1, "из", len(units_list), ", нейронов", units, flush=True)
 
-    # Одинаковый начальный разброс весов у каждой ширины.
+    # Одинаковое зерно перед инициализацией каждой модели.
     keras.utils.set_random_seed(22)
 
     model = keras.Sequential()
@@ -136,7 +140,7 @@ for index, units in enumerate(units_list):
         metrics=["accuracy"],
     )
 
-    if units == 64:
+    if units == baseline_units:
         model.summary()
 
     history = model.fit(
@@ -177,21 +181,14 @@ for index, units in enumerate(units_list):
         support_sum += row
     specificity = spec_sum / support_sum
 
-    present = np.unique(y_test)
-    auc_weighted = roc_auc_score(
-        y_test,
-        proba[:, present],
-        multi_class="ovr",
-        average="weighted",
-        labels=present,
-    )
-    auc_macro = roc_auc_score(
-        y_test,
-        proba[:, present],
-        multi_class="ovr",
-        average="macro",
-        labels=present,
-    )
+    support = y_bin.sum(axis=0)
+    evaluable = np.flatnonzero((support > 0) & (support < len(y_test)))
+    class_auc = [roc_auc_score(y_bin[:, label], proba[:, label]) for label in evaluable]
+    auc_weighted = np.average(class_auc, weights=support[evaluable])
+    auc_macro = np.mean(class_auc)
+    fpr, tpr, _ = roc_curve(y_bin.ravel(), proba.ravel())
+    auc_micro = auc(fpr, tpr)
+    roc_by_width[units] = (fpr, tpr, auc_micro)
 
     print("Accuracy:", round(float(acc), 4))
     print("Precision:", round(float(precision), 4))
@@ -200,8 +197,9 @@ for index, units in enumerate(units_list):
     print("Специфичность:", round(float(specificity), 4))
     print("AUC weighted:", round(float(auc_weighted), 4))
     print("AUC macro:", round(float(auc_macro), 4))
+    print("AUC micro:", round(float(auc_micro), 4))
 
-    if units == 64:
+    if units == baseline_units:
         print("Потери по эпохам:", [round(float(v), 4) for v in history.history["loss"]])
         print(
             "Accuracy обучения по эпохам:",
@@ -218,7 +216,6 @@ for index, units in enumerate(units_list):
         for count, true_label, pred_label in pairs[:5]:
             print(names[true_label], "->", names[pred_label], count)
         baseline_matrix = matrix.copy()
-        baseline_proba = proba.copy()
         baseline_loss = list(history.history["loss"])
         baseline_train_acc = list(history.history["accuracy"])
 
@@ -229,10 +226,11 @@ for index, units in enumerate(units_list):
     table_f1.append(float(f1))
     table_specificity.append(float(specificity))
     table_auc.append(float(auc_weighted))
+    table_auc_micro.append(float(auc_micro))
 
 print()
-print("Итог десяти опытов. AUC — взвешенный one-vs-rest.")
-print("Нейронов  Accuracy  Precision  Recall  F-мера  Специф.  AUC")
+print("Базовая модель и десять изменений. AUC weighted — взвешенный one-vs-rest.")
+print("Нейронов  Accuracy  Precision  Recall  F-мера  Специф.  AUC weighted  AUC micro")
 for i in range(len(table_units)):
     print(
         table_units[i],
@@ -242,6 +240,7 @@ for i in range(len(table_units)):
         round(table_f1[i], 4),
         round(table_specificity[i], 4),
         round(table_auc[i], 4),
+        round(table_auc_micro[i], 4),
     )
 
 fig, ax = plt.subplots(figsize=(8, 6))
@@ -255,9 +254,7 @@ confusion_path = os.path.join("figures", "confusion.png")
 fig.savefig(confusion_path, dpi=150)
 plt.close(fig)
 
-y_bin = label_binarize(y_test, classes=list(range(n_classes)))
-fpr, tpr, _ = roc_curve(y_bin.ravel(), baseline_proba.ravel())
-roc_auc_micro = auc(fpr, tpr)
+fpr, tpr, roc_auc_micro = roc_by_width[baseline_units]
 
 fig, ax = plt.subplots(figsize=(6, 5))
 ax.plot(fpr, tpr, label="micro-average, AUC " + str(round(float(roc_auc_micro), 4)))
@@ -271,6 +268,18 @@ roc_path = os.path.join("figures", "roc.png")
 fig.savefig(roc_path, dpi=150)
 plt.close(fig)
 print("AUC micro:", round(float(roc_auc_micro), 4))
+
+fig, ax = plt.subplots(figsize=(8, 6))
+for units in comparison_units:
+    fpr, tpr, area = roc_by_width[units]
+    ax.plot(fpr, tpr, label=f"{units}: {area:.3f}")
+ax.plot([0, 1], [0, 1], linestyle="--", color="gray", alpha=0.5)
+ax.set(xlabel="FPR", ylabel="TPR", title="Micro-ROC для десяти изменённых моделей")
+ax.legend(title="Нейроны: AUC micro", loc="lower right", ncol=2)
+fig.tight_layout()
+roc_experiments_path = os.path.join("figures", "roc_experiments.png")
+fig.savefig(roc_experiments_path, dpi=150)
+plt.close(fig)
 
 fig, ax = plt.subplots(figsize=(8, 5))
 ax.plot(table_units, table_acc, marker="o", label="Accuracy")
@@ -292,6 +301,7 @@ plt.close(fig)
 print("Сохранено:", scheme_path)
 print("Сохранено:", confusion_path)
 print("Сохранено:", roc_path)
+print("Сохранено:", roc_experiments_path)
 print("Сохранено:", metrics_path)
 print("Потери базовой модели по эпохам:", [round(float(v), 4) for v in baseline_loss])
 print(
