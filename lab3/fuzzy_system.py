@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
+from skfuzzy.control.visualization import FuzzyVariableVisualizer
 
 # Входы и выход. Треугольник: левый край, вершина, правый край.
 detection = ctrl.Antecedent(np.arange(0, 101, 1), "detection")
@@ -37,6 +38,8 @@ risk["очень высокий"] = fuzz.trimf(risk.universe, [75, 100, 100])
 # Слабое выявление и ценные ресурсы повышают риск.
 # Хорошее выявление и полное знание уязвимостей его снижают.
 # «И» — это &, «ИЛИ» — это |.
+informed = awareness["небольшое"] | awareness["достаточное"] | awareness["полное"]
+effective = detection["средняя"] | detection["высокая"]
 rules = [
     ctrl.Rule(
         detection["высокая"] & awareness["полное"] & value["низкая"],
@@ -49,9 +52,9 @@ rules = [
         label="эффективность высокая И владение достаточное И ценность низкая → низкий",
     ),
     ctrl.Rule(
-        detection["высокая"] & value["средняя"],
+        detection["высокая"] & value["средняя"] & informed,
         risk["низкий"],
-        label="эффективность высокая И ценность средняя → низкий",
+        label="эффективность высокая И ценность средняя И владение небольшое или выше → низкий",
     ),
     ctrl.Rule(
         detection["средняя"] & awareness["достаточное"] & value["средняя"],
@@ -59,19 +62,19 @@ rules = [
         label="эффективность средняя И владение достаточное И ценность средняя → средний",
     ),
     ctrl.Rule(
-        detection["средняя"] & value["средняя"],
+        detection["средняя"] & value["средняя"] & informed,
         risk["средний"],
-        label="эффективность средняя И ценность средняя → средний",
+        label="эффективность средняя И ценность средняя И владение небольшое или выше → средний",
     ),
     ctrl.Rule(
-        detection["средняя"] & value["высокая"],
+        detection["средняя"] & value["высокая"] & informed,
         risk["высокий"],
-        label="эффективность средняя И ценность высокая → высокий",
+        label="эффективность средняя И ценность высокая И владение небольшое или выше → высокий",
     ),
     ctrl.Rule(
-        awareness["небольшое"] & value["высокая"],
+        awareness["небольшое"] & value["высокая"] & effective,
         risk["высокий"],
-        label="владение небольшое И ценность высокая → высокий",
+        label="эффективность средняя или высокая И владение небольшое И ценность высокая → высокий",
     ),
     ctrl.Rule(
         detection["низкая"] & value["высокая"],
@@ -87,6 +90,25 @@ rules = [
         detection["низкая"] | awareness["низкое"],
         risk["очень высокий"],
         label="эффективность низкая ИЛИ владение низкое → очень высокий",
+    ),
+    ctrl.Rule(
+        detection["средняя"]
+        & value["низкая"]
+        & informed,
+        risk["низкий"],
+        label="эффективность средняя И ценность низкая И владение небольшое или выше → низкий",
+    ),
+    ctrl.Rule(
+        detection["высокая"] & awareness["небольшое"] & value["низкая"],
+        risk["низкий"],
+        label="эффективность высокая И владение небольшое И ценность низкая → низкий",
+    ),
+    ctrl.Rule(
+        detection["высокая"]
+        & value["высокая"]
+        & (awareness["достаточное"] | awareness["полное"]),
+        risk["средний"],
+        label="эффективность высокая И ценность высокая И владение достаточное или полное → средний",
     ),
 ]
 
@@ -225,9 +247,7 @@ sim.input["detection"] = 100
 sim.input["awareness"] = 10
 sim.input["value"] = 0
 sim.compute()
-risk.view(sim=sim)
-fig = plt.gcf()
-ax = plt.gca()
+fig, ax = FuzzyVariableVisualizer(risk).view(sim=sim)
 ax.set_xlabel("Уровень риска")
 ax.set_ylabel("Принадлежность")
 ax.set_title("Ситуация 1, риск = " + str(round(float(sim.output["risk"]), 2)))
